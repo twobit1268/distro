@@ -1,0 +1,265 @@
+# Application services. Replica counts above 1 are deliberate: they exercise the outbox relay's
+# SKIP LOCKED polling, Kafka consumer-group partitioning, and the gateway's broadcast consumer groups.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: odds-service-config
+data:
+  PORT: "8081"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ODDS_SIMULATOR_ENABLED: "true"
+  ODDS_SIMULATOR_INTERVAL_MS: "3000"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odds-service
+  labels: { app: odds-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: odds-service }
+  template:
+    metadata:
+      labels: { app: odds-service }
+    spec:
+      # Wait for the database so a fresh deploy does not start with a Flyway crash and a restart.
+      initContainers:
+        - name: wait-for-db
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h odds-db -p 5432; do echo waiting for odds-db; sleep 2; done"]
+      containers:
+        - name: app
+          image: distro/odds-service:local
+          imagePullPolicy: IfNotPresent   # images are built locally and loaded with `kind load docker-image`
+          ports: [{ name: http, containerPort: 8081 }]
+          envFrom: [{ configMapRef: { name: odds-service-config } }]
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://odds-db:5432/odds" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: odds-db-credentials, key: POSTGRES_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: odds-db-credentials, key: POSTGRES_PASSWORD } }
+          # startupProbe gives the JVM time to boot and run Flyway before liveness can kill it.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          # liveness: "is the process wedged?" Restart if so. It deliberately ignores the DB:
+          # a database outage should not make Kubernetes restart every pod in a loop.
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # readiness: "can this pod serve traffic?" Includes the DB, so a pod that loses its
+          # database is taken out of the Service until it recovers.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odds-service
+spec:
+  selector: { app: odds-service }
+  ports: [{ name: http, port: 8081, targetPort: http }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bet-service-config
+data:
+  PORT: "8082"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ODDS_URL: http://odds-service:8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bet-service
+  labels: { app: bet-service }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: bet-service }
+  template:
+    metadata:
+      labels: { app: bet-service }
+    spec:
+      # Wait for the database so a fresh deploy does not start with a Flyway crash and a restart.
+      initContainers:
+        - name: wait-for-db
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h bets-db -p 5432; do echo waiting for bets-db; sleep 2; done"]
+      containers:
+        - name: app
+          image: distro/bet-service:local
+          imagePullPolicy: IfNotPresent   # images are built locally and loaded with `kind load docker-image`
+          ports: [{ name: http, containerPort: 8082 }]
+          envFrom: [{ configMapRef: { name: bet-service-config } }]
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://bets-db:5432/bets" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: bets-db-credentials, key: POSTGRES_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: bets-db-credentials, key: POSTGRES_PASSWORD } }
+          # startupProbe gives the JVM time to boot and run Flyway before liveness can kill it.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          # liveness: "is the process wedged?" Restart if so. It deliberately ignores the DB:
+          # a database outage should not make Kubernetes restart every pod in a loop.
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # readiness: "can this pod serve traffic?" Includes the DB, so a pod that loses its
+          # database is taken out of the Service until it recovers.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bet-service
+spec:
+  selector: { app: bet-service }
+  ports: [{ name: http, port: 8082, targetPort: http }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wallet-service-config
+data:
+  PORT: "8083"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wallet-service
+  labels: { app: wallet-service }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: wallet-service }
+  template:
+    metadata:
+      labels: { app: wallet-service }
+    spec:
+      # Wait for the database so a fresh deploy does not start with a Flyway crash and a restart.
+      initContainers:
+        - name: wait-for-db
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h wallet-db -p 5432; do echo waiting for wallet-db; sleep 2; done"]
+      containers:
+        - name: app
+          image: distro/wallet-service:local
+          imagePullPolicy: IfNotPresent   # images are built locally and loaded with `kind load docker-image`
+          ports: [{ name: http, containerPort: 8083 }]
+          envFrom: [{ configMapRef: { name: wallet-service-config } }]
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://wallet-db:5432/wallet" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: wallet-db-credentials, key: POSTGRES_USER } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: wallet-db-credentials, key: POSTGRES_PASSWORD } }
+          # startupProbe gives the JVM time to boot and run Flyway before liveness can kill it.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          # liveness: "is the process wedged?" Restart if so. It deliberately ignores the DB:
+          # a database outage should not make Kubernetes restart every pod in a loop.
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # readiness: "can this pod serve traffic?" Includes the DB, so a pod that loses its
+          # database is taken out of the Service until it recovers.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wallet-service
+spec:
+  selector: { app: wallet-service }
+  ports: [{ name: http, port: 8083, targetPort: http }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+data:
+  PORT: "8080"
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  ODDS_URL: http://odds-service:8081
+  BETS_URL: http://bet-service:8082
+  WALLET_URL: http://wallet-service:8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app: gateway }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: gateway }
+  template:
+    metadata:
+      labels: { app: gateway }
+    spec:
+      containers:
+        - name: app
+          image: distro/gateway:local
+          imagePullPolicy: IfNotPresent   # images are built locally and loaded with `kind load docker-image`
+          ports: [{ name: http, containerPort: 8080 }]
+          envFrom: [{ configMapRef: { name: gateway-config } }]
+          # startupProbe gives the JVM time to boot and run Flyway before liveness can kill it.
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          # liveness: "is the process wedged?" Restart if so. It deliberately ignores the DB:
+          # a database outage should not make Kubernetes restart every pod in a loop.
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          # readiness: "can this pod serve traffic?" Includes the DB, so a pod that loses its
+          # database is taken out of the Service until it recovers.
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  selector: { app: gateway }
+  ports: [{ name: http, port: 8080, targetPort: http }]

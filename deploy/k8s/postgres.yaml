@@ -1,0 +1,175 @@
+# One PostgreSQL per service (database-per-service). Each service's Secret is mounted only into that service.
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: odds-db-credentials
+type: Opaque
+stringData:
+  # Demo credentials for a local cluster. Real deployments would source these from a secret manager.
+  POSTGRES_DB: odds
+  POSTGRES_USER: odds
+  POSTGRES_PASSWORD: odds
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: odds-db
+  labels: { app: odds-db }
+spec:
+  serviceName: odds-db
+  replicas: 1
+  selector:
+    matchLabels: { app: odds-db }
+  template:
+    metadata:
+      labels: { app: odds-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          envFrom: [{ secretRef: { name: odds-db-credentials } }]
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odds-db
+spec:
+  selector: { app: odds-db }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: bets-db-credentials
+type: Opaque
+stringData:
+  # Demo credentials for a local cluster. Real deployments would source these from a secret manager.
+  POSTGRES_DB: bets
+  POSTGRES_USER: bets
+  POSTGRES_PASSWORD: bets
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: bets-db
+  labels: { app: bets-db }
+spec:
+  serviceName: bets-db
+  replicas: 1
+  selector:
+    matchLabels: { app: bets-db }
+  template:
+    metadata:
+      labels: { app: bets-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          envFrom: [{ secretRef: { name: bets-db-credentials } }]
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bets-db
+spec:
+  selector: { app: bets-db }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wallet-db-credentials
+type: Opaque
+stringData:
+  # Demo credentials for a local cluster. Real deployments would source these from a secret manager.
+  POSTGRES_DB: wallet
+  POSTGRES_USER: wallet
+  POSTGRES_PASSWORD: wallet
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wallet-db
+  labels: { app: wallet-db }
+spec:
+  serviceName: wallet-db
+  replicas: 1
+  selector:
+    matchLabels: { app: wallet-db }
+  template:
+    metadata:
+      labels: { app: wallet-db }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          envFrom: [{ secretRef: { name: wallet-db-credentials } }]
+          env:
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"] }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wallet-db
+spec:
+  selector: { app: wallet-db }
+  ports: [{ port: 5432, targetPort: 5432 }]

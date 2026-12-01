@@ -60,6 +60,7 @@ services:
 
   odds-service:
     build: { context: ., dockerfile: services/odds-service/Dockerfile }
+    image: distro/odds-service:local
     environment:
       <<: *service-env
       PORT: 8081
@@ -77,6 +78,7 @@ services:
 
   bet-service:
     build: { context: ., dockerfile: services/bet-service/Dockerfile }
+    image: distro/bet-service:local
     environment:
       <<: *service-env
       PORT: 8082
@@ -92,6 +94,7 @@ services:
 
   wallet-service:
     build: { context: ., dockerfile: services/wallet-service/Dockerfile }
+    image: distro/wallet-service:local
     environment:
       <<: *service-env
       PORT: 8083
@@ -106,6 +109,7 @@ services:
 
   gateway:
     build: { context: ., dockerfile: services/gateway/Dockerfile }
+    image: distro/gateway:local
     environment:
       <<: *service-env
       PORT: 8080
@@ -124,6 +128,7 @@ services:
 
   frontend:
     build: { context: ./frontend }
+    image: distro/frontend:local
     ports: ["3000:80"]
     depends_on:
       gateway: { condition: service_healthy }
