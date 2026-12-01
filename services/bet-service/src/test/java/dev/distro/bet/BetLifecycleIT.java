@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -32,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
@@ -181,6 +183,21 @@ class BetLifecycleIT extends AbstractIT {
             pool.shutdown();
         }
         assertThat(probe.drain(isFor(Topics.BET_PLACED, betId), Duration.ofSeconds(3))).hasSize(1);
+    }
+
+    /**
+     * The deterministic half of the race above (Bug 10): a request that lost the existence check
+     * must hit the primary key, not quietly UPDATE the winner's row and emit a second bet.placed.
+     */
+    @Test
+    void savingANewBetWithAnExistingKey_failsInsteadOfOverwriting() {
+        UUID betId = UUID.randomUUID();
+        assertThat(place(betId, "alice", home, "5.00", "2.00", "NONE").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        Bet stored = bets.findById(betId).orElseThrow();
+
+        Bet loser = new Bet(betId, "alice", stored.getMarketId(), home, new BigDecimal("5.00"),
+                new BigDecimal("2.00"), new BigDecimal("2.00"), Instant.now());
+        assertThatThrownBy(() -> bets.saveAndFlush(loser)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

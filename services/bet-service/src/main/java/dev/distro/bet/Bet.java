@@ -5,7 +5,11 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import org.springframework.data.domain.Persistable;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -14,7 +18,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "bet")
-public class Bet {
+public class Bet implements Persistable<UUID> {
 
     /** The client's idempotency key. Using it as the primary key makes duplicate submits impossible. */
     @Id
@@ -35,7 +39,27 @@ public class Bet {
     private Instant createdAt;
     private Instant updatedAt;
 
+    /**
+     * The id is assigned by the client, so Spring Data can't tell a new bet from an existing one by
+     * looking at it. Without this flag {@code save()} calls {@code merge()}, which SELECTs first and
+     * UPDATEs the row if a concurrent request with the same key has just committed it, instead of
+     * failing on the primary key (Bug 10 in docs/HOW_IT_WORKS.md).
+     */
+    @Transient
+    private boolean isNew;
+
     protected Bet() {
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
     }
 
     public Bet(UUID id, String userId, String marketId, String selectionId, BigDecimal stake,
@@ -50,6 +74,7 @@ public class Bet {
         this.status = BetStatus.PENDING;
         this.createdAt = now;
         this.updatedAt = now;
+        this.isNew = true;
     }
 
     /** @return false if the bet was not PENDING (a duplicate or late event), in which case nothing changes. */

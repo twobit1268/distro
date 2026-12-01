@@ -9,7 +9,7 @@ but *what each one is for*: which kinds of bug it catches that the layers below 
 flowchart TB
     L["<b>Load</b> · k6<br/>latency thresholds + money reconciliation under concurrency"]
     E["<b>End to end</b> · Playwright · 10<br/>real browser → nginx → gateway → services → Kafka → DBs → SSE"]
-    I["<b>Integration</b> · Testcontainers · 22<br/>one service + real PostgreSQL + real Kafka"]
+    I["<b>Integration</b> · Testcontainers · 23<br/>one service + real PostgreSQL + real Kafka"]
     C["<b>Contract</b> · JSON Schema<br/>producer output and consumer input checked against one shared schema"]
     U["<b>Unit</b> · JUnit 5 / Vitest<br/>pure rules: price policy, bet state machine, payout rounding, UI helpers"]
     L --- E --- I --- C --- U
@@ -122,7 +122,7 @@ bet-service's tests.
 |---|---|
 | `OddsServiceIT` | seed prices are relayed from the outbox and match the schema (the SQL migration builds those payloads by hand); a price change bumps the version and is published keyed by market; settlement freezes prices and happens once; the quote endpoint matches the HTTP contract |
 | `OddsSimulatorStartupIT` | the app boots with the simulator **on** and publishes moves (regression for Bug 2) |
-| `BetLifecycleIT` | full lifecycle with real events in and out; price moved against the bettor → 409 and nothing stored; moved in their favour → struck at the new price; odds-service down → 503 and nothing stored; a retry is answered even while odds-service is down; same key twice → one bet, one `bet.placed`; **8 concurrent requests with one key → exactly one 202**; duplicate reservation event → processed once; market settles while the stake reservation is in flight → graded when accepted |
+| `BetLifecycleIT` | full lifecycle with real events in and out; price moved against the bettor → 409 and nothing stored; moved in their favour → struck at the new price; odds-service down → 503 and nothing stored; a retry is answered even while odds-service is down; same key twice → one bet, one `bet.placed`; **8 concurrent requests with one key → exactly one 202**, and a new bet saved over an existing key fails on the primary key instead of overwriting it (Bug 10); duplicate reservation event → processed once; market settles while the stake reservation is in flight → graded when accepted |
 | `WalletIdempotencyIT` | first look opens an account with one grant; the same `bet.placed` twice → one debit; the same bet re-emitted with a **new** eventId → still one debit (the ledger constraint, not just the inbox); `bet.settled` three times → one payout; insufficient funds → rejected, balance untouched; **20 concurrent bets of 100 on a 1,000 balance → exactly 10 accepted, balance 0** |
 
 **Catches:** SQL and migration mistakes, transaction boundaries, lock behaviour, idempotency,
@@ -144,7 +144,7 @@ same stack.
 | `settlement` | two bets on opposite sides, settle from the trader console → one WON, one LOST, balance and ledger agree |
 
 **Catches:** everything that only shows up when the pieces meet. Five of the bugs in the bug log
-were found here or by the manual end-to-end run, not by any lower layer.
+were found here or by the manual end-to-end run, not by any lower layer. One more (Bug 10) only showed up on the CI runner.
 
 ### Load tests (k6)
 

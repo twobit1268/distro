@@ -118,7 +118,7 @@ kind delete cluster --name distro   # tear down
 |---|---|---|---|
 | Unit + contract | JUnit 5, AssertJ, Vitest | 65 Java (plus a 200-run property test) + 15 TS | `mvn test`, `cd frontend && npm test` |
 | (contract part) | JSON Schema per topic and HTTP API | 8 schemas, checked from both sides | part of `mvn test` |
-| Integration | Testcontainers (PostgreSQL 16, Kafka 3.8) | 22 | `mvn verify` |
+| Integration | Testcontainers (PostgreSQL 16, Kafka 3.8) | 23 | `mvn verify` |
 | End to end | Playwright through the real UI and stack | 10 | `docker compose --profile e2e run --rm --no-deps e2e` |
 | Load | k6, with an end-of-run money reconciliation | smoke + load profiles | `docker compose --profile load run --rm --no-deps k6` |
 

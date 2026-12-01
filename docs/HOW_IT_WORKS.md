@@ -270,6 +270,34 @@ in the order they were found.
 * **Fix:** an init container (`pg_isready` loop) per service. A fresh deploy now reaches ready with
   zero restarts.
 
+### Bug 10: a double submit could be accepted twice (found by the first CI run)
+
+* **Symptom:** green on every local run, but on the first GitHub Actions run
+  `BetLifecycleIT.concurrentDoubleSubmit_createsExactlyOneBet` failed. Eight concurrent requests
+  with one Idempotency-Key got `[202, 202]` plus six 200s, when exactly one 202 was expected.
+* **Root cause:** the bet's primary key is the client's Idempotency-Key, so the id is assigned
+  before saving. Spring Data decides between `persist` and `merge` by asking whether the entity is
+  new. With an assigned id, no `@Version` and no `Persistable`, it assumes "not new" and calls
+  `merge()`. `merge()` SELECTs first, then INSERTs if the row is absent or UPDATEs it if present.
+  So when a request passed the existence check just before the winner committed, and its `merge()`
+  SELECT ran just after, it found the winner's row, quietly **updated** it, returned 202 and wrote
+  a **second `bet.placed`** to the outbox. The primary-key safety net never fired because no
+  INSERT was attempted. The window is a few milliseconds wide; the CI runner's timing hit it and
+  the laptop's didn't.
+* **Impact if shipped:** a duplicate `bet.placed` for one bet. The wallet would still have debited
+  once, because its ledger has `UNIQUE (reference_id, entry_type)` and
+  `sameBetReEmittedWithNewEventId_isDebitedOnce` covers exactly that case. But the bet-service
+  contract ("one key, one bet, one event") was broken.
+* **Fix:** `Bet` implements `Persistable<UUID>`, with a transient `isNew` flag that is set by the
+  constructor and cleared by `@PostLoad`/`@PostPersist`. Saving a new bet is now always an INSERT,
+  and a duplicate key always fails on the primary key, where `BetService` turns it into a replay.
+* **Guarded by:** `BetLifecycleIT.savingANewBetWithAnExistingKey_failsInsteadOfOverwriting`, a
+  deterministic version of the race (it fails on the old code with "Expecting code to raise a
+  throwable"), plus the original concurrent test.
+* **Lesson:** a concurrency test that passes locally hasn't proved the absence of the race, only
+  that this machine's timing didn't open it. When an idempotency guarantee rests on a constraint,
+  check that the ORM actually issues the statement that hits the constraint.
+
 ### Observed, not a bug: recovery from a 4-minute VM freeze
 
 During one load run the local VM was suspended for about four minutes (HikariCP logged a
