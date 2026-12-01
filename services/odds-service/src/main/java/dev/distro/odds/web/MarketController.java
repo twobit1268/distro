@@ -33,6 +33,15 @@ public class MarketController {
         return odds.allMarkets().stream().map(MarketView::of).toList();
     }
 
+    /**
+     * The authoritative current price of one selection. bet-service calls this at placement time
+     * so a bet is never struck at a price odds-service has already moved away from.
+     */
+    @GetMapping("/selections/{selectionId}")
+    public SelectionQuote quote(@PathVariable String selectionId) {
+        return SelectionQuote.of(odds.selection(selectionId));
+    }
+
     /** Admin/test hook: set a price explicitly. E2E tests use it to force an odds change mid-quote. */
     @PutMapping("/selections/{selectionId}/price")
     public OddsChanged setPrice(@PathVariable String selectionId, @Valid @RequestBody PriceRequest body) {
@@ -49,6 +58,13 @@ public class MarketController {
     }
 
     public record SettleRequest(@NotBlank String winningSelectionId) {
+    }
+
+    public record SelectionQuote(String selectionId, String marketId, BigDecimal price, long version, String marketStatus) {
+        static SelectionQuote of(dev.distro.odds.Selection s) {
+            return new SelectionQuote(s.getId(), s.getMarket().getId(), s.getPrice(), s.getVersion(),
+                    s.getMarket().getStatus().name());
+        }
     }
 
     public record SelectionView(String id, String name, BigDecimal price, long version) {

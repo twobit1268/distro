@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/odds-api.selection.schema.json",
+  "title": "GET /selections/{id} (odds-service HTTP API, consumed by bet-service)",
+  "type": "object",
+  "required": ["selectionId", "marketId", "price", "version", "marketStatus"],
+  "properties": {
+    "selectionId": { "type": "string", "minLength": 1 },
+    "marketId": { "type": "string", "minLength": 1 },
+    "price": { "type": "number", "minimum": 1.01 },
+    "version": { "type": "integer", "minimum": 1 },
+    "marketStatus": { "enum": ["OPEN", "SETTLED"] }
+  }
+}

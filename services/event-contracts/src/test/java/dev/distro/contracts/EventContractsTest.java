@@ -11,7 +11,7 @@ class EventContractsTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"odds.changed", "market.settled", "bet.placed", "wallet.reservation",
-            "bet.settled", "bet.status", "wallet.balance-changed"})
+            "bet.settled", "bet.status", "wallet.balance-changed", "odds-api.selection"})
     void everyExampleHonoursItsSchema(String topic) {
         assertThat(EventContracts.violations(topic, EventContracts.example(topic))).isEmpty();
     }

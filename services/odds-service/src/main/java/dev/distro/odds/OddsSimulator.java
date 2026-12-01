@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.random.RandomGenerator;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Stands in for a trading feed: every tick it nudges one random open selection by a few percent.
@@ -23,7 +23,6 @@ public class OddsSimulator {
 
     private final OddsService odds;
     private final SelectionRepository selections;
-    private final RandomGenerator random = RandomGenerator.getDefault();
 
     public OddsSimulator(OddsService odds, SelectionRepository selections) {
         this.odds = odds;
@@ -32,6 +31,10 @@ public class OddsSimulator {
 
     @Scheduled(fixedDelayString = "${odds.simulator.interval-ms:3000}", initialDelayString = "${odds.simulator.initial-delay-ms:5000}")
     public void tick() {
+        // ThreadLocalRandom, not RandomGenerator.getDefault(): the latter looks the algorithm up
+        // through a ServiceLoader and threw at startup inside the container image, even though
+        // it worked on the dev JDK. See the bug log in docs/HOW_IT_WORKS.md.
+        ThreadLocalRandom random = ThreadLocalRandom.current();
         List<String> open = selections.findOpenSelectionIds();
         if (open.isEmpty()) {
             return;

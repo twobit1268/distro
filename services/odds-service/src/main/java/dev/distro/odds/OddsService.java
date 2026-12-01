@@ -33,6 +33,13 @@ public class OddsService {
         return markets.findAllWithSelections();
     }
 
+    @Transactional(readOnly = true)
+    public Selection selection(String selectionId) {
+        Selection s = selections.findWithMarket(selectionId)
+                .orElseThrow(() -> new NotFoundException("Unknown selection " + selectionId));
+        return s;
+    }
+
     /**
      * Changes a price and records the event in the same transaction. The row lock serialises the
      * simulator and the admin endpoint, so versions never collide or skip.

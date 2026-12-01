@@ -1,0 +1,148 @@
+# One command, from a fresh clone:   docker compose up --build
+# UI:       http://localhost:3000
+# Gateway:  http://localhost:8080   (services on 8081-8083, Postgres on 5433-5435, Kafka on localhost:9094)
+
+x-service-env: &service-env
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"
+
+x-healthcheck: &actuator-health
+  test: ["CMD", "curl", "-fs", "http://localhost:${PORT:-8080}/actuator/health/readiness"]
+  interval: 5s
+  timeout: 3s
+  retries: 30
+  start_period: 20s
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Services declare their topics (same partition count, plus DLTs); nothing is created by accident.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    ports:
+      - "9094:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # One PostgreSQL per service: no service can read or write another's tables.
+  odds-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: odds, POSTGRES_USER: odds, POSTGRES_PASSWORD: odds }
+    ports: ["5433:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U odds -d odds"], interval: 3s, retries: 30 }
+
+  bets-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: bets, POSTGRES_USER: bets, POSTGRES_PASSWORD: bets }
+    ports: ["5434:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U bets -d bets"], interval: 3s, retries: 30 }
+
+  wallet-db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: wallet, POSTGRES_USER: wallet, POSTGRES_PASSWORD: wallet }
+    ports: ["5435:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U wallet -d wallet"], interval: 3s, retries: 30 }
+
+  odds-service:
+    build: { context: ., dockerfile: services/odds-service/Dockerfile }
+    environment:
+      <<: *service-env
+      PORT: 8081
+      DB_URL: jdbc:postgresql://odds-db:5432/odds
+      # Set to false for deterministic E2E runs: ODDS_SIMULATOR_ENABLED=false docker compose up
+      ODDS_SIMULATOR_ENABLED: ${ODDS_SIMULATOR_ENABLED:-true}
+      ODDS_SIMULATOR_INTERVAL_MS: ${ODDS_SIMULATOR_INTERVAL_MS:-3000}
+    ports: ["8081:8081"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      odds-db: { condition: service_healthy }
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health/readiness"]
+
+  bet-service:
+    build: { context: ., dockerfile: services/bet-service/Dockerfile }
+    environment:
+      <<: *service-env
+      PORT: 8082
+      DB_URL: jdbc:postgresql://bets-db:5432/bets
+      ODDS_URL: http://odds-service:8081
+    ports: ["8082:8082"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      bets-db: { condition: service_healthy }
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8082/actuator/health/readiness"]
+
+  wallet-service:
+    build: { context: ., dockerfile: services/wallet-service/Dockerfile }
+    environment:
+      <<: *service-env
+      PORT: 8083
+      DB_URL: jdbc:postgresql://wallet-db:5432/wallet
+    ports: ["8083:8083"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      wallet-db: { condition: service_healthy }
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8083/actuator/health/readiness"]
+
+  gateway:
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    environment:
+      <<: *service-env
+      PORT: 8080
+      ODDS_URL: http://odds-service:8081
+      BETS_URL: http://bet-service:8082
+      WALLET_URL: http://wallet-service:8083
+    ports: ["8080:8080"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      odds-service: { condition: service_healthy }
+      bet-service: { condition: service_healthy }
+      wallet-service: { condition: service_healthy }
+    healthcheck:
+      <<: *actuator-health
+      test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health/readiness"]
+
+  frontend:
+    build: { context: ./frontend }
+    ports: ["3000:80"]
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  # ---- test runners (not started by a plain `docker compose up`) ----
+
+  # Playwright in its official image, on the compose network, so it needs no browser install on the host:
+  #   ODDS_SIMULATOR_ENABLED=false docker compose up -d --build --wait
+  #   docker compose --profile e2e run --rm --no-deps e2e   (--no-deps: leave the running stack alone)
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.65.1-noble   # keep in step with @playwright/test in e2e/package.json
+    profiles: ["e2e"]
+    working_dir: /e2e
+    environment:
+      BASE_URL: http://frontend
+      CI: ${CI:-}
+    volumes:
+      - ./e2e:/e2e
+      - /e2e/node_modules          # container-only node_modules; never mixes with the host's
+    command: ["bash", "-c", "npm ci --no-audit --no-fund && npx playwright test"]
+    depends_on:
+      frontend: { condition: service_started }

@@ -12,22 +12,40 @@ import java.util.UUID;
 public class BetService {
 
     private final BetPlacement placement;
+    private final PriceSource prices;
     private final BetRepository bets;
 
-    BetService(BetPlacement placement, BetRepository bets) {
+    BetService(BetPlacement placement, PriceSource prices, BetRepository bets) {
         this.placement = placement;
+        this.prices = prices;
         this.bets = bets;
     }
 
-    /**
-     * Two requests with the same idempotency key can both pass the "does it exist?" check and race
-     * to insert. The primary key lets exactly one win; the loser's transaction fails and is rolled
-     * back, and we answer it in a fresh transaction with the winner's bet. Checking first and
-     * relying on the constraint second is what makes this correct. The check alone is not.
-     */
     public PlacementResult place(PlaceBetCommand cmd) {
+        Optional<PlacementResult> replay = placement.existing(cmd);
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+
+        // Ask for the price outside any database transaction: no row locks or pooled connection
+        // are held while waiting on another service.
+        PriceSource.Quote quote;
         try {
-            return placement.place(cmd);
+            Optional<PriceSource.Quote> q = prices.currentPrice(cmd.selectionId());
+            if (q.isEmpty()) {
+                return new PlacementResult.Refused("UNKNOWN_SELECTION", "No such selection " + cmd.selectionId());
+            }
+            quote = q.get();
+        } catch (PriceSource.PriceUnavailableException e) {
+            // Fail closed. Striking a bet at an unverified price is the bug this design exists to prevent.
+            return new PlacementResult.Refused("PRICE_UNAVAILABLE", "Prices are temporarily unavailable; try again");
+        }
+
+        // Two requests with the same idempotency key can both get past existing() and race to
+        // insert. The primary key lets exactly one win; the loser's transaction rolls back and is
+        // answered from a fresh transaction with the winner's bet.
+        try {
+            return placement.place(cmd, quote);
         } catch (DataIntegrityViolationException duplicateKey) {
             return placement.replayAfterRace(cmd);
         }

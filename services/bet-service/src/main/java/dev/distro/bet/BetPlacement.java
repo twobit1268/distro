@@ -12,46 +12,46 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-/** The transactional half of placement; {@link BetService} wraps it to handle insert races. */
+/** The transactional half of placement; {@link BetService} wraps it with the price lookup and race handling. */
 @Component
 class BetPlacement {
 
     private final BetRepository bets;
-    private final PriceProjection prices;
+    private final MarketStateProjection markets;
     private final OutboxWriter outbox;
     private final Clock clock;
 
-    BetPlacement(BetRepository bets, PriceProjection prices, OutboxWriter outbox, Clock clock) {
+    BetPlacement(BetRepository bets, MarketStateProjection markets, OutboxWriter outbox, Clock clock) {
         this.bets = bets;
-        this.prices = prices;
+        this.markets = markets;
         this.outbox = outbox;
         this.clock = clock;
     }
 
+    /** A retry of a bet we already hold is answered without calling odds-service at all. */
+    @Transactional(readOnly = true)
+    public Optional<PlacementResult> existing(PlaceBetCommand cmd) {
+        return bets.findById(cmd.betId()).map(b -> replayOrConflict(b, cmd));
+    }
+
     @Transactional
-    public PlacementResult place(PlaceBetCommand cmd) {
+    public PlacementResult place(PlaceBetCommand cmd, PriceSource.Quote quote) {
         Optional<Bet> existing = bets.findById(cmd.betId());
         if (existing.isPresent()) {
             return replayOrConflict(existing.get(), cmd);
         }
-
-        Optional<PriceProjection.CurrentPrice> current = prices.currentPrice(cmd.selectionId());
-        if (current.isEmpty()) {
-            return new PlacementResult.Refused("UNKNOWN_SELECTION", "No price for selection " + cmd.selectionId());
-        }
-        PriceProjection.CurrentPrice price = current.get();
-        if (price.settled()) {
-            return new PlacementResult.Refused("MARKET_CLOSED", "Market " + price.marketId() + " has settled");
+        if (!quote.open() || markets.winnerOf(quote.marketId()).isPresent()) {
+            return new PlacementResult.Refused("MARKET_CLOSED", "Market " + quote.marketId() + " has settled");
         }
 
-        // The re-validation step: compare the price the user saw with the price now.
-        PriceChangePolicy.Decision decision = cmd.policy().decide(cmd.quotedPrice(), price.price());
+        // The re-validation step: the price the user saw against the price right now.
+        PriceChangePolicy.Decision decision = cmd.policy().decide(cmd.quotedPrice(), quote.price());
         if (!decision.accepted()) {
-            return new PlacementResult.PriceChanged(cmd.quotedPrice(), price.price());
+            return new PlacementResult.PriceChanged(cmd.quotedPrice(), quote.price());
         }
 
         Instant now = Instant.now(clock);
-        Bet bet = new Bet(cmd.betId(), cmd.userId(), price.marketId(), cmd.selectionId(), cmd.stake(),
+        Bet bet = new Bet(cmd.betId(), cmd.userId(), quote.marketId(), cmd.selectionId(), cmd.stake(),
                 cmd.quotedPrice(), decision.price(), now);
         // saveAndFlush so a concurrent insert of the same key fails here, inside this call,
         // where BetService can catch it.

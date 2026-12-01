@@ -2,7 +2,7 @@ package dev.distro.bet.messaging;
 
 import dev.distro.bet.Bet;
 import dev.distro.bet.BetRepository;
-import dev.distro.bet.PriceProjection;
+import dev.distro.bet.MarketStateProjection;
 import dev.distro.bet.Settlement;
 import dev.distro.common.events.BetStatusChanged;
 import dev.distro.common.events.FundsReservation;
@@ -28,16 +28,16 @@ public class ReservationListener {
     static final String CONSUMER = "bet-service.wallet-reservation";
 
     private final BetRepository bets;
-    private final PriceProjection prices;
+    private final MarketStateProjection markets;
     private final Settlement settlement;
     private final OutboxWriter outbox;
     private final Inbox inbox;
     private final Clock clock;
 
-    public ReservationListener(BetRepository bets, PriceProjection prices, Settlement settlement,
+    public ReservationListener(BetRepository bets, MarketStateProjection markets, Settlement settlement,
                                OutboxWriter outbox, Inbox inbox, Clock clock) {
         this.bets = bets;
-        this.prices = prices;
+        this.markets = markets;
         this.settlement = settlement;
         this.outbox = outbox;
         this.inbox = inbox;
@@ -68,7 +68,7 @@ public class ReservationListener {
 
         // The market may have settled while the stake reservation was in flight.
         if (bet.getStatus() == dev.distro.bet.BetStatus.ACCEPTED) {
-            prices.winnerOf(bet.getMarketId()).ifPresent(winner -> settlement.grade(bet, winner));
+            markets.winnerOf(bet.getMarketId()).ifPresent(winner -> settlement.grade(bet, winner));
         }
     }
 }

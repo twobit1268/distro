@@ -55,17 +55,17 @@ class BetEventsContractTest {
 
         final CapturingOutbox outbox = new CapturingOutbox();
         final BetRepository bets = mock(BetRepository.class);
-        final PriceProjection prices = mock(PriceProjection.class);
+        final MarketStateProjection markets = mock(MarketStateProjection.class);
 
         @Test
         void betPlacedAndPendingStatus() {
             when(bets.findById(any())).thenReturn(Optional.empty());
-            when(prices.currentPrice("s-1")).thenReturn(Optional.of(
-                    new PriceProjection.CurrentPrice("s-1", "m-1", new BigDecimal("2.20"), 3, false)));
-            BetPlacement placement = new BetPlacement(bets, prices, outbox, CLOCK);
+            when(markets.winnerOf("m-1")).thenReturn(Optional.empty());
+            BetPlacement placement = new BetPlacement(bets, markets, outbox, CLOCK);
 
             placement.place(new PlaceBetCommand(UUID.randomUUID(), "alice", "s-1", new BigDecimal("5.00"),
-                    new BigDecimal("2.00"), PriceChangePolicy.HIGHER));
+                    new BigDecimal("2.00"), PriceChangePolicy.HIGHER),
+                    new PriceSource.Quote("s-1", "m-1", new BigDecimal("2.20"), 3, true));
 
             assertThat(outbox.events).extracting(Published::topic).containsExactly(Topics.BET_PLACED, Topics.BET_STATUS);
             outbox.events.forEach(p -> EventContracts.assertHonours(p.topic(), p.json()));

@@ -14,6 +14,9 @@ public interface SelectionRepository extends JpaRepository<Selection, String> {
     @Query("select s from Selection s join fetch s.market where s.id = :id")
     Optional<Selection> findByIdForUpdate(String id);
 
+    @Query("select s from Selection s join fetch s.market where s.id = :id")
+    Optional<Selection> findWithMarket(String id);
+
     @Query("select s.id from Selection s where s.market.status = dev.distro.odds.MarketStatus.OPEN")
     List<String> findOpenSelectionIds();
 }

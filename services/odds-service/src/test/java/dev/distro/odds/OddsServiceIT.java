@@ -66,6 +66,14 @@ class OddsServiceIT extends AbstractIT {
     }
 
     @Test
+    void quoteEndpointHonoursTheHttpContractBetServiceRelies() {
+        ResponseEntity<String> resp = http.getForEntity("/selections/s-1001-draw", String.class);
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.OK);
+        EventContracts.assertHonours("odds-api.selection", resp.getBody());
+        assertThat(http.getForEntity("/selections/nope", String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
     void settlementFreezesPricesAndPublishesResult() {
         ResponseEntity<String> settle = http.postForEntity("/markets/m-3002/settle",
                 Map.of("winningSelectionId", "s-3002-p1"), String.class);

@@ -59,9 +59,11 @@ public class BetController {
                 yield ResponseEntity.status(HttpStatus.CONFLICT).body(pd);
             }
             case PlacementResult.Refused rf -> {
-                ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, rf.message());
+                // PRICE_UNAVAILABLE is our fault and worth retrying (503); the rest are about the request (422).
+                HttpStatus status = "PRICE_UNAVAILABLE".equals(rf.code()) ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNPROCESSABLE_ENTITY;
+                ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, rf.message());
                 pd.setProperty("code", rf.code());
-                yield ResponseEntity.unprocessableEntity().body(pd);
+                yield ResponseEntity.status(status).body(pd);
             }
             case PlacementResult.KeyConflict kc -> {
                 ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY,

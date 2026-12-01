@@ -3,7 +3,6 @@ package dev.distro.bet;
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.distro.common.events.FundsReservation;
 import dev.distro.common.events.MarketSettled;
-import dev.distro.common.events.OddsChanged;
 import dev.distro.common.events.Topics;
 import dev.distro.common.messaging.JsonCodec;
 import dev.distro.contracts.EventContracts;
@@ -36,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /**
- * Drives bet-service purely through its real boundaries: HTTP in, Kafka in, Kafka out, with
- * other services simulated by publishing their events.
+ * Drives bet-service through its real boundaries: HTTP in, Kafka in, Kafka out, real Postgres.
+ * Other services are simulated by publishing their events; odds-service's price API is faked
+ * with {@link FakePriceSource}.
  */
 class BetLifecycleIT extends AbstractIT {
 
@@ -60,9 +60,8 @@ class BetLifecycleIT extends AbstractIT {
         market = "m-" + UUID.randomUUID().toString().substring(0, 8);
         home = market + "-home";
         away = market + "-away";
-        publishPrice(home, "2.00", 1);
-        publishPrice(away, "3.00", 1);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceIs(home, "2.00") && priceIs(away, "3.00"));
+        prices.set(market, home, "2.00");
+        prices.set(market, away, "3.00");
     }
 
     @AfterEach
@@ -97,8 +96,7 @@ class BetLifecycleIT extends AbstractIT {
 
     @Test
     void oddsMovedAgainstBettor_isRejectedWith409AndNothingStored() {
-        publishPrice(home, "1.80", 2);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceIs(home, "1.80"));
+        prices.set(market, home, "1.80");
 
         UUID betId = UUID.randomUUID();
         ResponseEntity<String> resp = place(betId, "alice", home, "10.00", "2.00", "HIGHER");
@@ -112,8 +110,7 @@ class BetLifecycleIT extends AbstractIT {
 
     @Test
     void oddsDriftedInBettorsFavour_isAcceptedAtTheNewPrice() {
-        publishPrice(home, "2.20", 2);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceIs(home, "2.20"));
+        prices.set(market, home, "2.20");
 
         UUID betId = UUID.randomUUID();
         ResponseEntity<String> resp = place(betId, "alice", home, "10.00", "2.00", "HIGHER");
@@ -126,13 +123,29 @@ class BetLifecycleIT extends AbstractIT {
     }
 
     @Test
-    void staleOddsEventIsIgnored_versionsOnlyMoveForward() {
-        publishPrice(home, "2.50", 5);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceIs(home, "2.50"));
-        publishPrice(home, "9.99", 4); // older version, delivered late
-        publishPrice(away, "3.30", 2); // a marker we can wait for on the same partition
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceIs(away, "3.30"));
-        assertThat(priceIs(home, "2.50")).isTrue();
+    void priceSourceDown_failsClosedWith503AndNothingStored() {
+        prices.down(true);
+        try {
+            UUID betId = UUID.randomUUID();
+            ResponseEntity<String> resp = place(betId, "alice", home, "10.00", "2.00", "ANY");
+            assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(resp.getBody()).contains("PRICE_UNAVAILABLE");
+            assertThat(bets.findById(betId)).isEmpty();
+        } finally {
+            prices.down(false);
+        }
+    }
+
+    @Test
+    void retryOfAnExistingBetIsAnsweredEvenWhileThePriceSourceIsDown() {
+        UUID betId = UUID.randomUUID();
+        assertThat(place(betId, "alice", home, "5.00", "2.00", "NONE").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        prices.down(true);
+        try {
+            assertThat(place(betId, "alice", home, "5.00", "2.00", "NONE").getStatusCode()).isEqualTo(HttpStatus.OK);
+        } finally {
+            prices.down(false);
+        }
     }
 
     @Test
@@ -199,7 +212,7 @@ class BetLifecycleIT extends AbstractIT {
         UUID betId = UUID.randomUUID();
         place(betId, "alice", away, "10.00", "3.00", "NONE");
         settle(market, away);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceProjectionSettled(market));
+        await().atMost(Duration.ofSeconds(20)).until(() -> marketSettled(market));
         assertThat(status(betId)).as("not graded while still PENDING").isEqualTo(BetStatus.PENDING);
 
         reservation(betId, FundsReservation.Outcome.RESERVED, null);
@@ -211,7 +224,7 @@ class BetLifecycleIT extends AbstractIT {
     @Test
     void betsOnASettledMarketAreRefused() {
         settle(market, home);
-        await().atMost(Duration.ofSeconds(20)).until(() -> priceProjectionSettled(market));
+        await().atMost(Duration.ofSeconds(20)).until(() -> marketSettled(market));
         ResponseEntity<String> resp = place(UUID.randomUUID(), "alice", home, "5.00", "2.00", "ANY");
         assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         assertThat(resp.getBody()).contains("MARKET_CLOSED");
@@ -220,23 +233,16 @@ class BetLifecycleIT extends AbstractIT {
     // ---- helpers ----
 
     @Autowired
-    PriceProjection projection;
+    MarketStateProjection marketState;
+    @Autowired
+    FakePriceSource prices;
 
-    private boolean priceIs(String selection, String price) {
-        return projection.currentPrice(selection).map(p -> p.price().compareTo(new BigDecimal(price)) == 0).orElse(false);
-    }
-
-    private boolean priceProjectionSettled(String marketId) {
-        return projection.winnerOf(marketId).isPresent();
+    private boolean marketSettled(String marketId) {
+        return marketState.winnerOf(marketId).isPresent();
     }
 
     private BetStatus status(UUID betId) {
         return bets.findById(betId).map(Bet::getStatus).orElse(null);
-    }
-
-    private void publishPrice(String selection, String price, long version) {
-        kafka.send(Topics.ODDS_CHANGED, market, JsonCodec.encode(new OddsChanged(UUID.randomUUID(), Instant.now(),
-                market, selection, null, new BigDecimal(price), version)));
     }
 
     private void settle(String marketId, String winner) {

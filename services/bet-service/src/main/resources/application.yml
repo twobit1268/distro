@@ -15,6 +15,10 @@ spring:
     hibernate:
       ddl-auto: validate
 
+odds:
+  url: ${ODDS_URL:http://localhost:8081}
+  timeout: ${ODDS_TIMEOUT:PT1S}
+
 management:
   endpoint:
     health:
