@@ -1,0 +1,22 @@
+server:
+  port: ${PORT:8083}
+
+spring:
+  application:
+    name: wallet-service
+  config:
+    import: classpath:distro-common.yml
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5435/wallet}
+    username: ${DB_USER:wallet}
+    password: ${DB_PASSWORD:wallet}
+
+wallet:
+  initial-grant: ${WALLET_INITIAL_GRANT:1000.00}
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db

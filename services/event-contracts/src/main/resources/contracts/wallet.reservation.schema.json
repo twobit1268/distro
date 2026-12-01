@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/wallet.reservation.schema.json",
+  "title": "FundsReservation",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "betId", "userId", "outcome", "balance"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "betId": { "type": "string", "format": "uuid" },
+    "userId": { "type": "string", "minLength": 1 },
+    "outcome": { "enum": ["RESERVED", "REJECTED"] },
+    "reason": { "type": ["string", "null"] },
+    "balance": { "type": "number", "minimum": 0 }
+  },
+  "if": { "properties": { "outcome": { "const": "REJECTED" } } },
+  "then": { "required": ["reason"], "properties": { "reason": { "type": "string", "minLength": 1 } } }
+}

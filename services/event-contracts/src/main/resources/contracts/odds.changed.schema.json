@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/odds.changed.schema.json",
+  "title": "OddsChanged",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "marketId", "selectionId", "price", "version"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "marketId": { "type": "string", "minLength": 1 },
+    "selectionId": { "type": "string", "minLength": 1 },
+    "previousPrice": { "type": ["number", "null"], "minimum": 1.01 },
+    "price": { "type": "number", "minimum": 1.01 },
+    "version": { "type": "integer", "minimum": 1 }
+  }
+}

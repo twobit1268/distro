@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/bet.settled.schema.json",
+  "title": "BetSettled",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "betId", "userId", "marketId", "result", "stake", "payout"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "betId": { "type": "string", "format": "uuid" },
+    "userId": { "type": "string", "minLength": 1 },
+    "marketId": { "type": "string", "minLength": 1 },
+    "result": { "enum": ["WON", "LOST"] },
+    "stake": { "type": "number", "exclusiveMinimum": 0 },
+    "payout": { "type": "number", "minimum": 0 }
+  }
+}

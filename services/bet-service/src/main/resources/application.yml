@@ -1,0 +1,23 @@
+server:
+  port: ${PORT:8082}
+
+spring:
+  application:
+    name: bet-service
+  config:
+    import: classpath:distro-common.yml
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5434/bets}
+    username: ${DB_USER:bets}
+    password: ${DB_PASSWORD:bets}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db

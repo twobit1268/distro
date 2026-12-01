@@ -1,0 +1,28 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: odds-service
+  config:
+    import: classpath:distro-common.yml
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/odds}
+    username: ${DB_USER:odds}
+    password: ${DB_PASSWORD:odds}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it agrees.
+
+odds:
+  simulator:
+    enabled: ${ODDS_SIMULATOR_ENABLED:true}
+    interval-ms: ${ODDS_SIMULATOR_INTERVAL_MS:3000}
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState,db

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/bet.placed.schema.json",
+  "title": "BetPlaced",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "betId", "userId", "marketId", "selectionId", "stake", "price"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "betId": { "type": "string", "format": "uuid" },
+    "userId": { "type": "string", "minLength": 1 },
+    "marketId": { "type": "string", "minLength": 1 },
+    "selectionId": { "type": "string", "minLength": 1 },
+    "stake": { "type": "number", "exclusiveMinimum": 0 },
+    "price": { "type": "number", "minimum": 1.01 }
+  }
+}

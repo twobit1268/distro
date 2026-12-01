@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/market.settled.schema.json",
+  "title": "MarketSettled",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "marketId", "winningSelectionId"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "marketId": { "type": "string", "minLength": 1 },
+    "winningSelectionId": { "type": "string", "minLength": 1 }
+  }
+}

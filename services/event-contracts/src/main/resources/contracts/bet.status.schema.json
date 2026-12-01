@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://distro.dev/contracts/bet.status.schema.json",
+  "title": "BetStatusChanged",
+  "type": "object",
+  "required": ["eventId", "occurredAt", "betId", "userId", "status"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "betId": { "type": "string", "format": "uuid" },
+    "userId": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["PENDING", "ACCEPTED", "REJECTED", "WON", "LOST"] },
+    "price": { "type": ["number", "null"] },
+    "payout": { "type": ["number", "null"] },
+    "reason": { "type": ["string", "null"] }
+  }
+}
