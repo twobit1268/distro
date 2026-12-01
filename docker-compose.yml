@@ -146,3 +146,15 @@ services:
     command: ["bash", "-c", "npm ci --no-audit --no-fund && npx playwright test"]
     depends_on:
       frontend: { condition: service_started }
+
+  # k6 load test, on the compose network (no k6 install needed):
+  #   docker compose --profile load run --rm --no-deps k6
+  #   docker compose --profile load run --rm --no-deps -e PROFILE=smoke k6
+  k6:
+    image: grafana/k6:1.4.2
+    profiles: ["load"]
+    environment:
+      BASE_URL: http://gateway:8080
+    volumes:
+      - ./load:/scripts:ro
+    command: ["run", "/scripts/place-bets.js"]

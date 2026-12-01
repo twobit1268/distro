@@ -57,9 +57,11 @@ public class ProxyController {
         return forward(bets, HttpMethod.POST, "/bets", body, headers);
     }
 
+    /** Query parameters are forwarded explicitly; the first version dropped `limit` (see bug log). */
     @GetMapping("/api/bets")
-    public Mono<ResponseEntity<String>> history(@RequestParam String userId) {
-        return forward(bets, HttpMethod.GET, "/bets?userId={u}", null, new HttpHeaders(), userId);
+    public Mono<ResponseEntity<String>> history(@RequestParam String userId,
+                                                @RequestParam(defaultValue = "50") int limit) {
+        return forward(bets, HttpMethod.GET, "/bets?userId={u}&limit={l}", null, new HttpHeaders(), userId, limit);
     }
 
     @GetMapping("/api/wallet")
@@ -68,8 +70,9 @@ public class ProxyController {
     }
 
     @GetMapping("/api/wallet/ledger")
-    public Mono<ResponseEntity<String>> ledger(@RequestParam String userId) {
-        return forward(wallet, HttpMethod.GET, "/accounts/{u}/ledger", null, new HttpHeaders(), userId);
+    public Mono<ResponseEntity<String>> ledger(@RequestParam String userId,
+                                               @RequestParam(defaultValue = "50") int limit) {
+        return forward(wallet, HttpMethod.GET, "/accounts/{u}/ledger?limit={l}", null, new HttpHeaders(), userId, limit);
     }
 
     @PutMapping("/api/admin/selections/{selectionId}/price")
